@@ -46,6 +46,11 @@ a{color:inherit}
 .primary-button:not(:disabled):hover,.download-button:hover{background:#9a0f17;border-color:#9a0f17}
 
 .error-box{margin-top:12px;color:var(--red);font-size:13px;border-left:2px solid var(--red);padding-left:10px}
+.id-choice{margin-top:10px;border-left:2px solid var(--line);padding-left:10px;font-size:13px}
+.id-choice__text{margin:0 0 8px;color:var(--muted)}
+.id-choice__buttons{display:flex;gap:8px;flex-wrap:wrap}
+.id-choice__button{height:34px;padding:0 14px;border:1px solid var(--red);background:#fff;color:var(--red);font:700 12px Arial,Helvetica,sans-serif;letter-spacing:.04em;text-transform:uppercase;cursor:pointer}
+.id-choice__button:hover{background:var(--red);color:#fff}
 
 .result-card{margin-top:34px;padding-top:14px;border-top:1px solid var(--line)}
 .result-heading h2{margin:0 0 14px;font-size:16px}

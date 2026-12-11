@@ -3,24 +3,28 @@ import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.worker.min.mjs';
 const REQUIRED = ['Number','X','Y','Z','Z_Toe','Length','Azimuth','Angle','DesignCharge','Stemming','Subdrilling','DetonatingTime'];
 const OUTPUT = [['Plano','plan_id'],['Tipo','plan_type_label'],['id','Number'],['y','Y'],['x','X'],['z (crest)','Z'],['z (toe)','Z_Toe'],['profundidade prevista','Length'],['azimute','Azimuth'],['inclinacao','Angle'],['cargas previstas','DesignCharge'],['tampao previsto','Stemming'],['subperfuracao','Subdrilling'],['diametro','Diameter'],['DetonatingTime','DetonatingTime']];
-const state = { files: [], output: null, planType: null };
+const state = { files: [], output: null, planType: null, forcedId: null };
 const $ = id => document.getElementById(id);
 const dropzone = $('dropzone'), input = $('file-input'), fileList = $('file-list'), generate = $('generate-button');
 
 function setProgress(message, value) { $('progress-message').textContent = message; $('progress-value').textContent = `${value}%`; $('progress-bar').style.width = `${value}%`; }
 function fail(message) { $('error-box').hidden = false; $('error-box').textContent = message; setProgress('A execução foi interrompida.', 0); }
 function clearError() { $('error-box').hidden = true; $('error-box').textContent = ''; }
+// Quando os arquivos trazem IDs diferentes, o usuário escolhe qual manter; a escolha vale até a lista de arquivos mudar.
+function resetIdChoice() { state.forcedId = null; $('id-choice').hidden = true; $('id-choice').innerHTML = ''; }
+function showIdChoice(ids) { $('id-choice').innerHTML = `<p class="id-choice__text">Escolha qual ID manter. A diferença entre os IDs não altera os dados da planilha.</p><div class="id-choice__buttons">${ids.map(id => `<button type="button" class="id-choice__button" data-keep-id="${escapeHtml(id)}">Manter ${escapeHtml(id)}</button>`).join('')}</div>`; $('id-choice').hidden = false; }
+$('id-choice').addEventListener('click', e => { const button = e.target.closest('[data-keep-id]'); if (!button || generate.disabled) return; state.forcedId = button.dataset.keepId; $('id-choice').hidden = true; generate.click(); });
 function ext(file) { return file.name.split('.').pop().toLowerCase(); }
 function renderFiles() { fileList.innerHTML = state.files.length ? state.files.map((file, i) => `<span class="file-chip"><b>${ext(file).toUpperCase()}</b><span>${escapeHtml(file.name)}</span><button type="button" data-remove="${i}" aria-label="Remover ${escapeHtml(file.name)}">×</button></span>`).join('') : '<span class="empty-files">Nenhum arquivo selecionado</span>'; generate.disabled = !state.files.some(f => ext(f) === 'csv'); }
 function escapeHtml(value) { return value.replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c])); }
-function addFiles(files) { const incoming = [...files]; const names = new Set(state.files.map(f => f.name)); state.files = [...state.files, ...incoming.filter(f => !names.has(f.name))]; clearError(); renderFiles(); setProgress(`${state.files.length} arquivo(s) selecionado(s).`, 0); }
+function addFiles(files) { const incoming = [...files]; const names = new Set(state.files.map(f => f.name)); state.files = [...state.files, ...incoming.filter(f => !names.has(f.name))]; clearError(); resetIdChoice(); renderFiles(); setProgress(`${state.files.length} arquivo(s) selecionado(s).`, 0); }
 dropzone.addEventListener('click', () => input.click());
 dropzone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
 input.addEventListener('change', e => addFiles(e.target.files));
 ['dragenter','dragover'].forEach(event => dropzone.addEventListener(event, e => { e.preventDefault(); dropzone.classList.add('is-dragging'); }));
 ['dragleave','drop'].forEach(event => dropzone.addEventListener(event, e => { e.preventDefault(); dropzone.classList.remove('is-dragging'); }));
 dropzone.addEventListener('drop', e => addFiles(e.dataTransfer.files));
-fileList.addEventListener('click', e => { const button = e.target.closest('[data-remove]'); if (button) { state.files.splice(Number(button.dataset.remove), 1); renderFiles(); } });
+fileList.addEventListener('click', e => { const button = e.target.closest('[data-remove]'); if (button) { state.files.splice(Number(button.dataset.remove), 1); resetIdChoice(); renderFiles(); } });
 
 function readText(file) { return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error(`Falha ao ler ${file.name}.`)); reader.readAsText(file); }); }
 async function readPdfText(file) { const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise; let text = ''; for (let i = 1; i <= pdf.numPages; i++) { const page = await pdf.getPage(i); const content = await page.getTextContent(); text += `${content.items.map(item => item.str).join(' ')}\n`; if (/(?:PP|PC)\s*\d{6,7}/i.test(text)) break; } return text; }
@@ -91,7 +95,7 @@ function prepareRows(drillingRows, workbook, plannedMap, notices) {
   if (diameterFallback.length) notices.push(`Diameter convertido do CSV (m para pol) em ${diameterFallback.length} furos (${formatRanges(diameterFallback)}), por ausência no XLSX.`);
   return rows;
 }
-generate.addEventListener('click', async () => { clearError(); generate.disabled = true; try { setProgress('Identificando os CSVs pelo conteúdo…', 10); const { drilling, planned } = await classifyCsvFiles(state.files); validateRows(drilling); setProgress('Lendo o XLSX auxiliar (opcional)…', 35); const xlsx = state.files.find(f => ['xlsx','xls'].includes(ext(f))); const workbook = xlsx ? await parseWorkbook(xlsx) : { map: new Map(), collars: new Map(), foundId: null, names: [] }; const planId = await resolveId(state.files, workbook); const planType = detectType(state.files, drilling); setProgress('Corrigindo Z, tampão e diâmetro…', 55); const notices = []; const preparedRows = prepareRows(drilling, workbook, planned ? plannedStemmingMap(planned) : null, notices); setProgress('Montando DADOS_FUROS e validando saída…', 75); const outputRows = formatOutput(buildOutput(preparedRows, planId, planType)); const headers = OUTPUT.map(([name]) => name); const sheet = XLSX.utils.json_to_sheet(outputRows, { header: headers }); sheet['!cols'] = headers.map(() => ({ wch: 15 })); applyNumberFormats(sheet, headers, outputRows.length); const outBook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(outBook, sheet, 'DADOS_FUROS'); const bytes = XLSX.write(outBook, { bookType: 'xlsx', type: 'array', compression: true }); state.output = { name: outputName(planType, planId), bytes }; setProgress('Concluído. O Excel está pronto para baixar.', 100); showResult(outputRows, planId, planType, notices); } catch (error) { fail(error.message || String(error)); } finally { generate.disabled = false; } });
+generate.addEventListener('click', async () => { clearError(); $('id-choice').hidden = true; generate.disabled = true; try { setProgress('Identificando os CSVs pelo conteúdo…', 10); const { drilling, planned } = await classifyCsvFiles(state.files); validateRows(drilling); setProgress('Lendo o XLSX auxiliar (opcional)…', 35); const xlsx = state.files.find(f => ['xlsx','xls'].includes(ext(f))); const workbook = xlsx ? await parseWorkbook(xlsx) : { map: new Map(), collars: new Map(), foundId: null, names: [] }; const notices = []; const planId = await resolveId(state.files, workbook, state.forcedId, notices); const planType = detectType(state.files, drilling); setProgress('Corrigindo Z, tampão e diâmetro…', 55); const preparedRows = prepareRows(drilling, workbook, planned ? plannedStemmingMap(planned) : null, notices); setProgress('Montando DADOS_FUROS e validando saída…', 75); const outputRows = formatOutput(buildOutput(preparedRows, planId, planType)); const headers = OUTPUT.map(([name]) => name); const sheet = XLSX.utils.json_to_sheet(outputRows, { header: headers }); sheet['!cols'] = headers.map(() => ({ wch: 15 })); applyNumberFormats(sheet, headers, outputRows.length); const outBook = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(outBook, sheet, 'DADOS_FUROS'); const bytes = XLSX.write(outBook, { bookType: 'xlsx', type: 'array', compression: true }); state.output = { name: outputName(planType, planId), bytes }; setProgress('Concluído. O Excel está pronto para baixar.', 100); showResult(outputRows, planId, planType, notices); } catch (error) { fail(error.message || String(error)); if (error.conflictIds) showIdChoice(error.conflictIds); } finally { generate.disabled = false; } });
 $('download-button').addEventListener('click', () => { if (!state.output) return; const blob = new Blob([state.output.bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = state.output.name; link.click(); URL.revokeObjectURL(link.href); });
 function validateBundleSelection() {
   const allowed = new Set(['csv', 'xlsx', 'xls', 'pdf', 'txt']);
@@ -109,7 +113,7 @@ function planNameFromText(text) { const match = String(text ?? '').match(/Pol\S*
 function presplitOnlyFromText(text) { const value = pattern => String(text ?? '').match(pattern)?.[1]; const isNumber = v => v !== undefined && /^\d/.test(v); return isNumber(value(/Pr\S*\s*Corte\s*=\s*(\S+)/i)) && !isNumber(value(/Produ\S*o\s*=\s*(\S+)/i)) && !isNumber(value(/Buffer\s*=\s*(\S+)/i)); }
 function workbookNames(rows) { const rank = new Map([['PROJECT', 0], ['GEOMETRY', 1], ['POLIGONO', 2], ['PLANO', 2]]); const found = []; rows.forEach((row, r) => row.forEach((cell, c) => { const key = normalizePlanName(cell); if (!rank.has(key)) return; const counts = new Map(); for (const below of rows.slice(r + 1)) { const value = String(below[c] ?? '').trim(); if (/[A-Za-z]/.test(value)) counts.set(value, (counts.get(value) || 0) + 1); } const [top] = [...counts].sort((a, b) => b[1] - a[1]); if (top) found.push({ rank: rank.get(key), value: top[0] }); })); return found.sort((a, b) => a.rank - b.rank).map(item => item.value); }
 function outputName(planType, planId) { return /^\d+$/.test(planId) ? `${planType}${planId}_PREV.xlsx` : `${planType}_${planId}_PREV.xlsx`; }
-async function resolveId(files, workbook) {
+async function resolveId(files, workbook, forcedId = null, notices = []) {
   const ids = [], types = [], pdfNames = [], stems = [];
   let presplitOnly = false;
   for (const file of files) {
@@ -121,9 +125,14 @@ async function resolveId(files, workbook) {
   }
   if (workbook.foundId) ids.push(workbook.foundId);
   const uniqueIds = [...new Set(ids)], uniqueTypes = [...new Set(types)];
-  if (uniqueIds.length > 1) throw new Error(`IDs de plano conflitantes encontrados: ${uniqueIds.join(', ')}.`);
   if (uniqueTypes.length > 1) throw new Error(`Tipos de plano conflitantes encontrados: ${uniqueTypes.join(', ')}.`);
   state.planType = uniqueTypes[0] || (presplitOnly ? 'PC' : null);
+  if (uniqueIds.length > 1) {
+    if (forcedId && uniqueIds.includes(forcedId)) { notices.push(`ID escolhido manualmente: ${forcedId}. IDs encontrados nos arquivos: ${uniqueIds.join(', ')}.`); return forcedId; }
+    const error = new Error(`IDs de plano conflitantes encontrados: ${uniqueIds.join(', ')}. Escolha qual manter.`);
+    error.conflictIds = uniqueIds;
+    throw error;
+  }
   if (uniqueIds.length) return uniqueIds[0];
   const planName = [...workbook.names, ...pdfNames, ...stems].map(normalizePlanName).find(Boolean);
   if (!planName) throw new Error('Não foi possível determinar o ID ou o nome do plano. Use um PDF, TXT ou XLSX com o identificador PP/PC ou com o nome do plano.');
