@@ -51,6 +51,8 @@ a{color:inherit}
 .id-choice__buttons{display:flex;gap:8px;flex-wrap:wrap}
 .id-choice__button{height:34px;padding:0 14px;border:1px solid var(--red);background:#fff;color:var(--red);font:700 12px Arial,Helvetica,sans-serif;letter-spacing:.04em;text-transform:uppercase;cursor:pointer}
 .id-choice__button:hover{background:var(--red);color:#fff}
+.id-choice__custom{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.id-choice__input{height:34px;width:160px;padding:0 10px;border:1px solid var(--line);font:13px Arial,Helvetica,sans-serif}
 
 .result-card{margin-top:34px;padding-top:14px;border-top:1px solid var(--line)}
 .result-heading h2{margin:0 0 14px;font-size:16px}

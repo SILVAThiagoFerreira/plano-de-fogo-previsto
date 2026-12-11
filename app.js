@@ -12,8 +12,10 @@ function fail(message) { $('error-box').hidden = false; $('error-box').textConte
 function clearError() { $('error-box').hidden = true; $('error-box').textContent = ''; }
 // Quando os arquivos trazem IDs diferentes, o usuário escolhe qual manter; a escolha vale até a lista de arquivos mudar.
 function resetIdChoice() { state.forcedId = null; $('id-choice').hidden = true; $('id-choice').innerHTML = ''; }
-function showIdChoice(ids) { $('id-choice').innerHTML = `<p class="id-choice__text">Escolha qual ID manter. A diferença entre os IDs não altera os dados da planilha.</p><div class="id-choice__buttons">${ids.map(id => `<button type="button" class="id-choice__button" data-keep-id="${escapeHtml(id)}">Manter ${escapeHtml(id)}</button>`).join('')}</div>`; $('id-choice').hidden = false; }
-$('id-choice').addEventListener('click', e => { const button = e.target.closest('[data-keep-id]'); if (!button || generate.disabled) return; state.forcedId = button.dataset.keepId; $('id-choice').hidden = true; generate.click(); });
+function showIdChoice(ids) { $('id-choice').innerHTML = `<p class="id-choice__text">Escolha qual ID manter ou digite outro. A diferença entre os IDs não altera os dados da planilha.</p><div class="id-choice__buttons">${ids.map(id => `<button type="button" class="id-choice__button" data-keep-id="${escapeHtml(id)}">Manter ${escapeHtml(id)}</button>`).join('')}</div><form class="id-choice__custom" data-custom-id><input class="id-choice__input" name="planId" type="text" maxlength="20" pattern="[A-Za-z0-9_\\-]{1,20}" placeholder="Outro ID" aria-label="Digitar outro ID do plano" autocomplete="off" required><button type="submit" class="id-choice__button">Usar este ID</button></form>`; $('id-choice').hidden = false; }
+function chooseId(id) { if (generate.disabled) return; state.forcedId = id; $('id-choice').hidden = true; generate.click(); }
+$('id-choice').addEventListener('click', e => { const button = e.target.closest('[data-keep-id]'); if (button) chooseId(button.dataset.keepId); });
+$('id-choice').addEventListener('submit', e => { e.preventDefault(); const value = e.target.elements.planId.value.trim(); chooseId(/^\d+$/.test(value) ? normalizeId(value) : value); });
 function ext(file) { return file.name.split('.').pop().toLowerCase(); }
 function renderFiles() { fileList.innerHTML = state.files.length ? state.files.map((file, i) => `<span class="file-chip"><b>${ext(file).toUpperCase()}</b><span>${escapeHtml(file.name)}</span><button type="button" data-remove="${i}" aria-label="Remover ${escapeHtml(file.name)}">×</button></span>`).join('') : '<span class="empty-files">Nenhum arquivo selecionado</span>'; generate.disabled = !state.files.some(f => ext(f) === 'csv'); }
 function escapeHtml(value) { return value.replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c])); }
@@ -128,7 +130,7 @@ async function resolveId(files, workbook, forcedId = null, notices = []) {
   if (uniqueTypes.length > 1) throw new Error(`Tipos de plano conflitantes encontrados: ${uniqueTypes.join(', ')}.`);
   state.planType = uniqueTypes[0] || (presplitOnly ? 'PC' : null);
   if (uniqueIds.length > 1) {
-    if (forcedId && uniqueIds.includes(forcedId)) { notices.push(`ID escolhido manualmente: ${forcedId}. IDs encontrados nos arquivos: ${uniqueIds.join(', ')}.`); return forcedId; }
+    if (forcedId) { notices.push(`ID escolhido manualmente: ${forcedId}. IDs encontrados nos arquivos: ${uniqueIds.join(', ')}.`); return forcedId; }
     const error = new Error(`IDs de plano conflitantes encontrados: ${uniqueIds.join(', ')}. Escolha qual manter.`);
     error.conflictIds = uniqueIds;
     throw error;
